@@ -1,18 +1,11 @@
 import { useState, type ComponentProps } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { supabase } from '../lib/supabase';
 
-type Status = 'idle' | 'error';
 type SubmitHandler = NonNullable<ComponentProps<'form'>['onSubmit']>;
 
 const HERO_IMAGE =
   'https://lh3.googleusercontent.com/aida/ALJJyrAgkO26F2b1kTCFrv6fvQ0U_GzWIbQncdQWRJ7prqzu-2BWQVfRCqIETtpsHgjhNv_RMzPQJ9tYhxe9F58bITN00IDNVdrk6-H9wV0-CS9g8ZaCRW_7Ex47devjY1H-11F7KX22d6UTvUYTikflfOls95MGZ4LnLiU46Wri64Z0RVvTXoZsq0c60C8igligksDCK17QwIUST_xH4Hs5CrFnJeZuTA65tvhZ7MpHNVUNlC1lBEt09JxD_5tM';
-
-const FEEDBACK = {
-  error: {
-    message: 'Mohon lengkapi NIP/Email Institusi dan kata sandi Anda.',
-    className: 'bg-light-error-container text-light-on-error-container',
-  },
-};
 
 const INPUT_CLASS =
   'w-full pl-section py-gutter-sm rounded-[8px] bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface placeholder:text-light-on-surface-variant font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:outline-hidden transition-colors duration-120 ease-out';
@@ -20,21 +13,52 @@ const INPUT_CLASS =
 const INPUT_ICON_CLASS =
   'material-symbols-outlined absolute left-gutter-md text-title-lg! text-light-on-surface-variant pointer-events-none';
 
+function getAuthErrorMessage(message: string): string {
+  const normalized = message.toLowerCase();
+  if (normalized.includes('invalid login credentials')) {
+    return 'Email atau kata sandi tidak valid.';
+  }
+  if (normalized.includes('email not confirmed')) {
+    return 'Email belum dikonfirmasi. Silakan periksa kotak masuk Anda.';
+  }
+  return message;
+}
+
 export default function LoginPage() {
-  const [credential, setCredential] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [status, setStatus] = useState<Status>('idle');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
 
-  const handleSubmit: SubmitHandler = (event) => {
+  const handleSubmit: SubmitHandler = async (event) => {
     event.preventDefault();
-    const isComplete = credential.trim() !== '' && password.trim() !== '';
-    if (!isComplete) {
-      setStatus('error');
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
+      setErrorMessage('Mohon lengkapi email dan kata sandi Anda.');
       return;
     }
-    navigate('/dashboard');
+
+    setErrorMessage(null);
+    setIsLoading(true);
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: trimmedEmail,
+        password,
+      });
+
+      if (error) {
+        setErrorMessage(getAuthErrorMessage(error.message));
+        return;
+      }
+
+      navigate('/dashboard');
+    } catch {
+      setErrorMessage('Terjadi kesalahan saat menghubungkan ke server autentikasi.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -73,20 +97,23 @@ export default function LoginPage() {
             <form className="flex flex-col gap-gutter-lg" onSubmit={handleSubmit} noValidate>
               <label className="flex flex-col gap-gutter-xs w-full">
                 <span className="font-label text-label-md text-light-on-surface">
-                  NIP atau Email Institusi
+                  Email Institusi
                 </span>
                 <div className="relative flex items-center">
                   <span aria-hidden="true" className={INPUT_ICON_CLASS}>
-                    badge
+                    mail
                   </span>
                   <input
-                    name="credential"
-                    type="text"
-                    autoComplete="username"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
                     placeholder="sarpras@kampus.ac.id"
                     required
-                    value={credential}
-                    onChange={(e) => setCredential(e.target.value)}
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (errorMessage) setErrorMessage(null);
+                    }}
                     className={`${INPUT_CLASS} pr-gutter-md`}
                   />
                 </div>
@@ -116,7 +143,10 @@ export default function LoginPage() {
                     placeholder="Masukkan kata sandi"
                     required
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (errorMessage) setErrorMessage(null);
+                    }}
                     className={`${INPUT_CLASS} pr-section`}
                   />
                   <button
@@ -132,23 +162,26 @@ export default function LoginPage() {
                 </div>
               </div>
 
-              {status !== 'idle' && (
+              {errorMessage && (
                 <div
                   role="alert"
-                  className={`px-gutter-md py-gutter-sm rounded-[8px] font-body text-body-md ${FEEDBACK[status].className}`}
+                  className="px-gutter-md py-gutter-sm rounded-[8px] font-body text-body-md bg-light-error-container text-light-on-error-container"
                 >
-                  {FEEDBACK[status].message}
+                  {errorMessage}
                 </div>
               )}
 
               <button
                 type="submit"
-                className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-md rounded-[8px] cursor-pointer bg-light-primary text-light-on-primary hover:bg-light-primary-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary transition-colors duration-120 ease-out"
+                disabled={isLoading}
+                className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-md rounded-[8px] cursor-pointer bg-light-primary text-light-on-primary hover:bg-light-primary-container disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary transition-colors duration-120 ease-out"
               >
                 <span className="material-symbols-outlined text-title-lg!" aria-hidden="true">
                   login
                 </span>
-                <span className="font-label text-label-lg">Masuk ke Portal</span>
+                <span className="font-label text-label-lg">
+                  {isLoading ? 'Memproses...' : 'Masuk ke Portal'}
+                </span>
               </button>
             </form>
           </div>
